@@ -81,7 +81,10 @@ main (void)
 
   if (aFD < 0)
     {
-      perror ("tfs_openFile failed on afile");
+      //perror ("tfs_openFile failed on afile");
+      printf("tfs_openFile failed for bfile, error: %d\n", aFD);
+      tfs_unmount();
+      return -1;
     }
 
 /* now, was there already a file named "afile" that had some content? If we can read from it, yes!
@@ -130,7 +133,10 @@ main (void)
 
   if (bFD < 0)
     {
-      perror ("tfs_openFile failed on bfile");
+      //perror ("tfs_openFile failed on bfile");
+      printf("tfs_openFile failed for bfile, error: %d\n", bFD);
+      tfs_unmount();
+      return -1;
     }
 
   if (tfs_readByte (bFD, &readBuffer) < 0)

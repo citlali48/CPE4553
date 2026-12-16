@@ -67,9 +67,10 @@ int findFreeBlock(void){
         return ERR_DISK_READ;
     }
     freeBlockNum = superBlock[4];
+    printf("DEBUGGING: free linked list head is block %d\n", (unsigned char)freeBlockNum);
     //no free blocks
     if(freeBlockNum == 0){
-        return ERR_NO_MEMORY;
+        return ERR_NO_FREE_BLOCKS;
     }
     //read free block
     if(readBlock(curMounted, freeBlockNum, freeBlock) < 0){
@@ -99,7 +100,7 @@ int freeBlock(int blockNum){
     }
 
     superBlock[4] = blockNum;
-    if(writeBlock(curMounted, 0, superBlock) > 0){
+    if(writeBlock(curMounted, 0, superBlock) < 0){
         return ERR_DISK_WRITE;
     }
     
@@ -220,6 +221,7 @@ int tfs_unmount(void){
         free(temp);
     }
     curMounted = -1;
+    nextFd = 0;
     return 0;
 }
  
@@ -273,7 +275,7 @@ fileDescriptor tfs_openFile(char *name){
     if(inodeBlockNum == 0){
         newInode = findFreeBlock();
         if(newInode < 0){ //no free blocks left
-            return ERR_NO_MEMORY; 
+            return newInode; //holds error
         }
         //new inode block points to first inode in linked list
         formatBlock(inodeBuff, INODE_BLOCK, block[2]);
@@ -286,7 +288,11 @@ fileDescriptor tfs_openFile(char *name){
         if(writeBlock(curMounted, newInode, inodeBuff) < 0){
             return ERR_DISK_WRITE;
         }
-        //update superblock as well
+        //reading updated superblock into block buffer b/c was getting weird outputs w/ old inode values
+        if(readBlock(curMounted, 0, block) <0){
+            return ERR_DISK_READ;
+        }
+        //update superblock as well, new inode is first in list
         block[2] = newInode;
         if(writeBlock(curMounted, 0, block) < 0){
             return ERR_DISK_WRITE;
@@ -295,6 +301,9 @@ fileDescriptor tfs_openFile(char *name){
     }
     //make resource table entry
     newEntry = malloc(sizeof(DynamicResourceTable));
+    if(newEntry == NULL){
+        return ERR_NO_MEMORY;
+    }
     newEntry->id = nextFd;
     newEntry->inodeBlock = inodeBlockNum;
     newEntry->fp = 0;
@@ -380,7 +389,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
         //find free block for next section of file
         curDataBlock = findFreeBlock();
         if(curDataBlock < 0){
-            return ERR_NO_MEMORY; //disk is full
+            return curDataBlock; //disk is full
         }
         //just changing from free to data
         formatBlock(block, DATA_BLOCK, 0);
@@ -526,8 +535,11 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
     int currentDataBlock;
     int i;
 
-    if(curMounted == -1 || buffer == NULL){
+    if(curMounted == -1){
         return ERR_NO_FS_MOUNTED;
+    } 
+    if(buffer == NULL){
+        return ERR_BAD_BUFFER;
     }
 
     //get fd, inode info
@@ -547,7 +559,7 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
 
     //can't read past end
     if(file->fp >= fileSize){
-        return ERR_NO_MEMORY;
+        return ERR_EOF;
     }
 
     //find byte offset to read at
@@ -560,7 +572,7 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
     //traverse through data block linkde list, to find wanted block
     for(i = 0; i < blockOffset; i++){
         if(currentDataBlock == 0){
-            return ERR_NO_MEMORY;
+            return ERR_INODE_NOT_FOUND;
         }
         if(readBlock(curMounted, currentDataBlock, dataBlock) < 0){
             return ERR_DISK_READ;

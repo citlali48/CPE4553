@@ -14,3 +14,6 @@ libTinyFS.o: libTinyFS.c libTinyFS.h tinyFS.h libDisk.h libDisk.o TinyFS_errno.h
 
 libDisk.o: libDisk.c libDisk.h tinyFS.h TinyFS_errno.h
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+clean: 
+	rm -f *.o

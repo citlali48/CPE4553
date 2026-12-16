@@ -30,5 +30,7 @@ catch and report.
 #define ERR_MAKING_FS -14
 #define ERR_DELETE_FILE -15
 #define ERR_BAD_FORMAT -16
+#define ERR_NO_FREE_BLOCKS -17
+#define ERR_EOF -18
 
 #endif
