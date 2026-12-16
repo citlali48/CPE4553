@@ -1,3 +1,6 @@
+#ifndef LIBDISK_H
+#define LIBDISK_H
+
 /* This functions opens a regular UNIX file and designates the 
 first nBytes of it as space for the emulated disk. If nBytes is 
 not exactly a multiple of BLOCKSIZE then the disk size will be 
@@ -32,3 +35,5 @@ byte position in the file. On success, it returns 0. -1 or smaller
 is returned if disk is not available (i.e. hasn’t been opened) or any 
 other failures. You must define your own error code system. */ 
 int writeBlock(int disk, int bNum, void *block); 
+
+#endif

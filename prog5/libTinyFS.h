@@ -1,3 +1,6 @@
+#ifndef LIBTINYFS_H
+#define LIBTINYFS_H
+
 /* Makes a blank TinyFS file system of size nBytes on the unix file specified by 
 ‘filename’. This function should use the emulated disk library to open the specified 
 unix file, and upon success, format the file to be a mountable disk. This includes 
@@ -56,3 +59,5 @@ tfs_rename(fileDescriptor FD, char* newName);
 /* lists all the files and directories on the disk, print the list to stdout
  -- Note: if you don’t have hierarchical directories, this just reads the root directory aka “all files” */ 
 tfs_readdir(); 
+
+#endif

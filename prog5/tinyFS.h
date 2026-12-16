@@ -1,3 +1,6 @@
+#ifndef TINYFS_H
+#define TINYFS_H
+
 //In your tinyFS.h file, you must also include the following definitions:  
 /* The default size of the disk and file system block */ 
 #define BLOCKSIZE 256 
@@ -11,3 +14,5 @@ possible values */
 
 /* use as a special type to keep track of files */ 	 
 typedef int fileDescriptor; 
+
+#endif
