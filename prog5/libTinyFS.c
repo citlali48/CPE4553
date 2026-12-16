@@ -15,9 +15,19 @@
 #define DATA_BLOCK 3 //file extent
 #define FREE_BLOCK 4
 
+//holds metadata
+typedef struct DynamicResourceTable {
+    fileDescriptor id;
+    int inodeBlock; //block num holding inode data
+    int fp; //filepointer
+    struct DynamicResourceTable *next;
+} DynamicResourceTable;
+
 //other vars
 #define MAGIC_NUMBER 0x44
 int curMounted = -1; //when somethings mounted change set to fd, check this on each mount to ensure no more than one
+DynamicResourceTable *resTable = NULL;
+int nextFd = 0; //to iterate through resource table, and keep loink
 
 //block formatting, byte 3 always empty, byte 2 for linked list
 void formatBlock(char *block, char type, char next){
@@ -25,6 +35,86 @@ void formatBlock(char *block, char type, char next){
     block[0] = type;
     block[1] = MAGIC_NUMBER;
     block[2] = next;
+}
+
+DynamicResourceTable *findTableEntry(fileDescriptor fd){
+    DynamicResourceTable *cur = resTable; //temp for going through entries
+    while(cur != NULL){
+        if(cur->id == fd){
+            return cur; //return table at etnry
+        }
+        cur = cur->next;
+    }
+
+    return NULL;
+}
+
+//finds first free block in free blocks link list, adjust superblock pointer to next start free blocks chain, send block num of free back
+int findFreeBlock(void){
+    char superBlock[BLOCKSIZE];
+    char freeBlock[BLOCKSIZE];
+    int freeBlockNum;
+    //reading super block
+    if(readBlock(curMounted, 0, superBlock) < 0){
+        return -1;
+    }
+    freeBlockNum = superBlock[4];
+    //no free blocks
+    if(freeBlockNum == 0){
+        return -1;
+    }
+    //read free block
+    if(readBlock(curMounted, freeBlockNum, freeBlock) < 0){
+        return -1;
+    }
+    //byte 4 in super points to free list blocks, byte 2 is next free block
+    superBlock[4] = freeBlock[2];
+    if(writeBlock(curMounted, 0, superBlock) < 0){ //write superblock back
+        return -1;
+    }
+
+    return freeBlockNum;
+}
+
+//like free() block and add back to free block list
+int freeBlock(int blockNum){
+    char superBlock[BLOCKSIZE];
+    char block[BLOCKSIZE];
+    //reading superblock
+    if(readBlock(curMounted, 0, superBlock) < 0){
+        return -1;
+    }
+    //make new free block point to beginning of free list and set superblock free list to this block
+    formatBlock(block, FREE_BLOCK, superBlock[4]);
+    if(writeBlock(curMounted, blockNum, block) > 0){
+        return -1;
+    }
+
+    superBlock[4] = blockNum;
+    if(writeBlock(curMounted, 0, superBlock) > 0){
+        return -1;
+    }
+    
+    return 0;
+}
+
+//free entire lninked list of data blocks
+int freeBlocks(int blockNum){
+    char block[BLOCKSIZE];
+    int curBlock = blockNum;
+    int nextBlock;
+
+    while(curBlock != 0){
+        if(readBlock(curMounted, curBlock, block) < 0){
+            return -1;
+        }
+        nextBlock = block[2]; //linked list/ptr field, temp before free
+        //actually free the block
+        if(freeBlock(curBlock) < 0){
+            return -1;
+        }
+        curBlock = nextBlock;
+    }
 }
 
 /* Makes a blank TinyFS file system of size nBytes on the unix file specified by 
@@ -65,7 +155,7 @@ int tfs_mkfs(char *filename, int nBytes){
         
     }
     //note: free block pointer at byte 4 in superblock
-
+    closeDisk(diskNum);
     return 0;
 }
  
@@ -78,7 +168,7 @@ int tfs_mount(char *diskname){
     char block[BLOCKSIZE];
 
     //only one fs can be mounted at a time
-    if(curMounted == -1){
+    if(curMounted != -1){
         return -1;
     }
     //fs already exists in disk so nBytes = 0
@@ -86,7 +176,6 @@ int tfs_mount(char *diskname){
         curMounted = -1;
         return -1;
     }
-
     //reading suberblock
     if((readBlock(curMounted, 0, block)) < 0){
         closeDisk(curMounted);
@@ -114,7 +203,8 @@ int tfs_unmount(void){
     if(closeDisk(curMounted) < 0){
         return -1;
     }
-
+    //reset resourcetable
+    //freeBlocks();
     curMounted = -1;
     return 0;
 }
@@ -123,7 +213,80 @@ int tfs_unmount(void){
 system. Creates a dynamic resource table entry for the file, and returns a file 
 descriptor (integer) that can be used to reference this entry while the filesystem 
 is mounted. */ 
-fileDescriptor tfs_openFile(char *name); 
+fileDescriptor tfs_openFile(char *name){
+    int block[BLOCKSIZE]; //block buff
+    int inodeBuff[BLOCKSIZE];
+    int newInode;
+    DynamicResourceTable *newEntry;
+
+    //check if have mounted disk
+    if(curMounted == -1){
+        return -1;
+    }
+
+    //check if file name <= 10 alphanumeric char
+    int nameLen = strlen(name);
+    if(nameLen < 1 || nameLen > 10){ //check if no name too
+        return -1;
+    }
+    //check each char is alphamumerical
+    for(int i = 0; i < nameLen; i++){
+        if(!isalnum(name[i])){
+            return -1;
+        }
+    }
+
+    //next get inode metadata
+    if(readBlock(curMounted, 0, block) < 0){
+        return -1;
+    }
+    int inodeBlockNum = block[2]; //byte 2 of superblock holds inode
+    //iterate through inode linke list
+    while(inodeBlockNum != 0){
+        if(readBlock(curMounted, inodeBlockNum, inodeBuff) < 0){
+            return -1;
+        }
+        if(strcmp(inodeBuff[7], name) == 0){ //name at byte 7
+            break;
+        }
+
+        inodeBlockNum = inodeBuff[2]; //get next inode
+    }
+    //no existing inode
+    if(inodeBlockNum == 0){
+        newInode = findFreeBlock();
+        if(newInode < 0){ //no free blocks left
+            return -1; 
+        }
+        //new inode block points to first inode in linked list
+        formatBlock(inodeBuff, INODE_BLOCK, block[2]);
+
+        inodeBuff[4] = 0;
+        inodeBuff[5] = 0; //format for inode, top file byte
+        inodeBuff[6] = 0; //low file byte
+        //copy name to inode bock
+        strcpy(&inodeBuff[7], name);
+        if(writeBlock(curMounted, newInode, inodeBuff) < 0){
+            return -1;
+        }
+        //update superblock as well
+        block[2] = newInode;
+        if(writeBlock(curMounted, 0, block) < 0){
+            return -1;
+        }
+        inodeBlockNum = newInode;
+    }
+    //make resource table entry
+    newEntry = malloc(sizeof(DynamicResourceTable));
+    newEntry->id = nextFd;
+    newEntry->inodeBlock = inodeBlockNum;
+    newEntry->fp = 0;
+    newEntry->next = resTable;
+    resTable = newEntry; //point to new entry begginning
+    nextFd++;
+    
+    return newEntry->id;
+}
  
 /* Closes the file, de-allocates all system resources, and removes table entry */ 
 int tfs_closeFile(fileDescriptor FD); 
