@@ -60,7 +60,9 @@ int openDisk(char *filename, int nBytes){
     return diskFd;
 }
 
-int closeDisk(int disk); /* self explanatory */ 
+int closeDisk(int disk){
+    close(disk);
+}
  
 /* readBlock() reads an entire block of BLOCKSIZE bytes from the 
 open disk (identified by ‘disk’) and copies the result into a 
@@ -72,8 +74,25 @@ is BLOCKSIZE bytes into the disk, bNum=n is n*BLOCKSIZE bytes into
 the disk. On success, it returns 0. -1 or smaller is returned if 
 disk is not available (hasn’t been opened) or any other failures. 
 You must define your own error code system. */ 
-int readBlock(int disk, int bNum, void *block); 
-//bnum * blocksize
+int readBlock(int disk, int bNum, void *block){
+    int offset = bNum * BLOCKSIZE;
+    ssize_t bytesRead;
+
+    if(disk < 0 || block == NULL){ //disk open errors, or no local buffer
+        return -1;
+    }
+
+    //use lseek to move to offset we want before reading
+    if(lseek(disk, offset, SEEK_SET) == -1){
+        return -1;
+    }
+
+    if((bytesRead = read(disk, block, BLOCKSIZE)) != BLOCKSIZE){ //didn't read full block
+        return -1;
+    }
+
+    return 0;
+}
  
 /* writeBlock() takes disk number ‘disk’ and logical block number 
 ‘bNum’ and writes the content of the buffer ‘block’ to that location. 
@@ -82,4 +101,22 @@ writeBlock() must translate the logical block bNum to the correct
 byte position in the file. On success, it returns 0. -1 or smaller 
 is returned if disk is not available (i.e. hasn’t been opened) or any 
 other failures. You must define your own error code system. */ 
-int writeBlock(int disk, int bNum, void *block); 
+int writeBlock(int disk, int bNum, void *block){
+    int offset = bNum * BLOCKSIZE;
+    ssize_t bytesWrote;
+
+    if(disk < 0 || block == NULL){ //disk open errors, or no local buffer
+        return -1;
+    }
+
+    //use lseek to move to offset we want before reading
+    if(lseek(disk, offset, SEEK_SET) == -1){
+        return -1;
+    }
+
+    if((bytesWrote = write(disk, block, BLOCKSIZE)) != BLOCKSIZE){ //didn't read full block
+        return -1;
+    }
+
+    return 0;
+}
