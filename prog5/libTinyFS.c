@@ -8,6 +8,7 @@
 #include "libTinyFS.h"
 #include "libDisk.h"
 #include "tinyFS.h"
+#include "TinyFS_errno.h"
 
 //4 block types
 #define SUPERBLOCK 1 
@@ -94,7 +95,7 @@ int freeBlock(int blockNum){
     }
     //make new free block point to beginning of free list and set superblock free list to this block
     formatBlock(block, FREE_BLOCK, superBlock[4]);
-    if(writeBlock(curMounted, blockNum, block) > 0){
+    if(writeBlock(curMounted, blockNum, block) < 0){
         return -1;
     }
 
@@ -123,6 +124,8 @@ int freeBlocks(int blockNum){
         }
         curBlock = nextBlock;
     }
+
+    return 0;
 }
 
 /* Makes a blank TinyFS file system of size nBytes on the unix file specified by 
@@ -340,7 +343,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
         return -1;
     }
     //find resource table entry for FD
-    file = findResNode(FD);
+    file = findTableEntry(FD);
     if(file == NULL){
         return -1;
     }
@@ -352,7 +355,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
 
     firstDataBlock = (unsigned char)inodeBlock[4];
     //free resource table before writing again
-    if(freeDataBlocks(firstDataBlock) < 0){
+    if(freeBlocks(firstDataBlock) < 0){
         return -1;
     }
 
@@ -492,14 +495,13 @@ int tfs_deleteFile(fileDescriptor FD){
         }
     }
 
-    //free every data block, then inode itself
+    //free every data block, then inode block
     if(freeBlocks(firstDataBlock) < 0){
         return -1;
     }
-    //would we need this already did freeBlocks?
-    // if(freeBlock(curInode) < 0){
-    //     return -1;
-    // }
+    if(freeBlock(curInode) < 0){
+        return -1;
+    }
 
     return tfs_closeFile(FD);
 }
@@ -508,7 +510,75 @@ int tfs_deleteFile(fileDescriptor FD){
 pointer location and incrementing it by one upon success. If the file pointer is 
 already past the end of the file then tfs_readByte() should return an error and not
  increment the file pointer. */ 
-int tfs_readByte(fileDescriptor FD, char *buffer); 
+int tfs_readByte(fileDescriptor FD, char *buffer){
+    DynamicResourceTable *file;
+    char inode[BLOCKSIZE];
+    char dataBlock[BLOCKSIZE];
+    int fileSize;
+    int blockOffset;
+    int byteOffset;
+    int currentDataBlock;
+    int i;
+
+    if(curMounted == -1 || buffer == NULL){
+        return -1;
+    }
+
+    //get fd, inode info
+    file = findResNode(FD);
+    if(file == NULL){
+        return -1;
+    }
+
+    //inode has first data block and total file size
+    if(readBlock(curMounted, file->inodeBlock, inode) < 0){
+        return -1;
+    }
+
+    //size fields from inode format
+    fileSize = ((unsigned char)inode[FILE_SIZE_HIGHRANGE] * 256);
+    fileSize += (unsigned char)inode[FILE_SIZE_LOWRANGE];
+
+    //can't read past end
+    if(file->fp >= fileSize){
+        return -1;
+    }
+
+    //find byte offset to read at
+    blockOffset = file->fp / (BLOCKSIZE - 4);
+    byteOffset = file->fp % (BLOCKSIZE - 4);
+
+    //inode points to first data block in linked list
+    currentDataBlock = (unsigned char)inode[4];
+
+    //traverse through data block linkde list, to find wanted block
+    for(i = 0; i < blockOffset; i++){
+        if(currentDataBlock == 0){
+            return -1;
+        }
+        if(readBlock(curMounted, currentDataBlock, dataBlock) < 0){
+            return -1;
+        }
+        //next
+        currentDataBlock = (unsigned char)dataBlock[2];
+    }
+
+    if(currentDataBlock == 0){
+        return -1;
+    }
+
+    //read target block then get wanted data byte
+    if(readBlock(curMounted, currentDataBlock, dataBlock) < 0){
+        return -1;
+    }
+
+    //file start at 4 + offset = byte to read
+    *buffer = dataBlock[4 + byteOffset];
+    //increment ptr after successful read
+    file->fp++;
+
+    return 0;
+} 
  
 /* change the file pointer location to offset (absolute). Returns success/error codes.*/ 
 int tfs_seek(fileDescriptor FD, int offset){
@@ -529,8 +599,17 @@ int tfs_seek(fileDescriptor FD, int offset){
         return -1;
     }
 
-    int highByte = inodeBlock[5]; //msb and lsb holding this, from formatting deicions
-    int lowByte = inodeBlock[6];
-    fileSize = (highByte * 256) + lowByte;
+    //get file size from metadata, get offsets, need unsigned so no error
+    int highByte = (unsigned char)inodeBlock[5]; //msb and lsb holding this, from formatting deicions
+    int lowByte = (unsigned char)inodeBlock[6];
+    fileSize = (highByte * 256) + lowByte; //b/c offset
+
+    if(offset > fileSize){
+        return -1;
+    }
+
+    file->fp = offset;
+
+    return 0;
 }
  

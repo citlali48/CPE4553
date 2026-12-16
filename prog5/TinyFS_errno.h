@@ -11,6 +11,18 @@ on the UNIX machines for examples of the types of errors you might
 catch and report.
 */
 
-#define DISK_OPEN_ERR -2
+//disk errors
+#define ERR_DISK_OPEN -2
+#define ERR_DISK_CLOSE -3
+#define ERR_DISK_READ
+#define ERR_DISK_WRITE
+
+//tinyfs errors
+#define ERR_NO_FS_MOUNTED
+#define ERR_TOO_MANY_FS_MOUNTED
+#define ERR_BAD_FILENAME
+#define ERR_FILE_NOT_OPEN
+#define ERR_MKFS
+#define ERR_DELETE_FILE
 
 #endif
