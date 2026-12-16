@@ -2,11 +2,10 @@
 #include <stdlib.h>
 #include <math.h>
 #include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "libDisk.h"
 #include "tinyFS.h"
-
-int diskSize = 0; //init and set to in openDisk()
-FILE *diskFd;
 
 /* This functions opens a regular UNIX file and designates the 
 first nBytes of it as space for the emulated disk. 
@@ -26,44 +25,39 @@ not be overwritten in this function.
 There is no requirement to maintain integrity of any file content beyond nBytes. The return 
 value is negative on failure or a disk number on success. */ 
 int openDisk(char *filename, int nBytes){
-    int diskNum = 1; //i think we'll only have one disk running at a time i think
-
-    diskFd = fopen(filename, "r"); //check if file name exists
+    int diskFd;
+    int diskSize;
 
     if(nBytes == 0){ //there is an existing disk
         //open disk, must not overwrite file contents here
-        diskFd = fopen(filename, "rb+"); //rb+ flag doesn't erase current contents, use fseek() later to move pointer
-        if(diskFd == NULL){
+        diskFd = open(filename, O_RDWR); //open for read and write to not overwrite
+        if(diskFd == -1){
             return -1;//no file found tho
         }
-
-        //set disksize variable
-        //find by using fseek?
-
-
-    }
-
-    if(diskFd != NULL){ //filename exists
-        if(nBytes > BLOCKSIZE){
-            //may overwrite file contents?
-            return diskNum;
-        } 
-    } else { //filename doesnt exist
-        //create and open?
+        //also how do we allocate space? if needed
+        return diskFd;
     }
 
     if(nBytes < BLOCKSIZE){
         return -1;//replace w/failure flag from errno
     }
-
-    if(nBytes % BLOCKSIZE != 0){ //if not multiple of blocksize
-        diskSize = (nBytes / BLOCKSIZE) * BLOCKSIZE;
-        //diskSize <= 0 should never happen with nBytes < BLOCKSIZE check
+    
+    //else if nBytes => Blocksize, meaning may overwrite exiting file contents
+    diskFd = open(filename, O_CREAT | O_RDWR | O_TRUNC, 0644); //open, create, and overwrite if exists, w/all permissions
+    if(diskFd == -1){
+            return -1;//no file found tho
     }
 
-    fclose(diskFd);
-    diskFd = fopen(filename, "w"); //now open for writing?
-    return diskNum;
+    //if not multiple of blocksize, calculate diskSize w/floor division
+    diskSize = (nBytes / BLOCKSIZE) * BLOCKSIZE;
+    //diskSize <= 0 should never happen with nBytes < BLOCKSIZE check
+    //after opening need to use disksize to resize disk if truncated
+    if(ftruncate(diskFd, diskSize) == -1){ //resizes file to diskSize length!!
+        close(diskFd);
+        return -1;
+    }
+    
+    return diskFd;
 }
 
 int closeDisk(int disk); /* self explanatory */ 
