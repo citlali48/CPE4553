@@ -7,7 +7,6 @@
 #include <ctype.h>
 #include "libTinyFS.h"
 #include "libDisk.h"
-#include "tinyFS.h"
 #include "TinyFS_errno.h"
 
 //4 block types

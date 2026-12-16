@@ -1,6 +1,7 @@
 #ifndef LIBTINYFS_H
 #define LIBTINYFS_H
 
+#include "tinyFS.h"
 /* Makes a blank TinyFS file system of size nBytes on the unix file specified by 
 ‘filename’. This function should use the emulated disk library to open the specified 
 unix file, and upon success, format the file to be a mountable disk. This includes 
@@ -41,23 +42,5 @@ int tfs_readByte(fileDescriptor FD, char *buffer);
  
 /* change the file pointer location to offset (absolute). Returns success/error codes.*/ 
 int tfs_seek(fileDescriptor FD, int offset); 
- 
-
-//Additional funcs to implement:
-/* this function allows the user to see a map of all blocks with the non-free 
-blocks clearly designated. You can return this as a linked list or a bit map 
-which you can use to display the map with */ 
-tfs_displayFragments(); 
-
-/* moves blocks such that all free blocks are contiguous at the end of the 
-disk. This should be verifiable with the tfs_displayFraments() function */ 
-tfs_defrag(); 
-
-/* Renames a file.  New name should be passed in. File has to be open. */ 
-tfs_rename(fileDescriptor FD, char* newName); 
-
-/* lists all the files and directories on the disk, print the list to stdout
- -- Note: if you don’t have hierarchical directories, this just reads the root directory aka “all files” */ 
-tfs_readdir(); 
 
 #endif

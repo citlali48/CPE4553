@@ -62,7 +62,11 @@ int openDisk(char *filename, int nBytes){
 }
 
 int closeDisk(int disk){
-    close(disk);
+    if(close(disk) < 0){
+        return ERR_DISK_CLOSE;
+    }
+
+    return 0;
 }
  
 /* readBlock() reads an entire block of BLOCKSIZE bytes from the 

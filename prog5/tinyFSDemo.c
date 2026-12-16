@@ -30,7 +30,7 @@ fillBufferWithPhrase (char *inPhrase, char *Buffer, int size)
 
 /* This program will create 2 files (of sizes 200 and 1000) to be read from or stored in the TinyFS file system. */
 int
-main ()
+main (void)
 {
   char readBuffer;
   char *afileContent, *bfileContent;	/* buffers to store file content */
@@ -41,7 +41,6 @@ main ()
   char phrase2[] = "(b) file content ";
 
   fileDescriptor aFD, bFD;
-  int i, returnValue;
 
 /* try to mount the disk */
   if (tfs_mount (DEFAULT_DISK_NAME) < 0)	/* if mount fails */
@@ -50,7 +49,7 @@ main ()
       if (tfs_mount (DEFAULT_DISK_NAME) < 0)	/* if we still can't open it... */
 	{
 	  perror ("failed to open disk");	/* then just exit */
-	  return;
+	  return 1;
 	}
     }
 
@@ -59,14 +58,14 @@ main ()
   if (fillBufferWithPhrase (phrase1, afileContent, afileSize) < 0)
     {
       perror ("failed");
-      return;
+      return 1;
     }
 
   bfileContent = (char *) malloc (bfileSize * sizeof (char));
   if (fillBufferWithPhrase (phrase2, bfileContent, bfileSize) < 0)
     {
       perror ("failed");
-      return;
+      return 1;
     }
 
 /* print content of files for debugging */
