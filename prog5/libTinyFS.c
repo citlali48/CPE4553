@@ -1,20 +1,122 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string.h>
+#include <ctype.h>
 #include "libTinyFS.h"
+#include "libDisk.h"
 #include "tinyFS.h"
+
+//4 block types
+#define SUPERBLOCK 1 
+#define INODE_BLOCK 2
+#define DATA_BLOCK 3 //file extent
+#define FREE_BLOCK 4
+
+//other vars
+#define MAGIC_NUMBER 0x44
+int curMounted = -1; //when somethings mounted change set to fd, check this on each mount to ensure no more than one
+
+//block formatting, byte 3 always empty, byte 2 for linked list
+void formatBlock(char *block, char type, char next){
+    memset(block, 0, BLOCKSIZE); //set block to all 0s
+    block[0] = type;
+    block[1] = MAGIC_NUMBER;
+    block[2] = next;
+}
 
 /* Makes a blank TinyFS file system of size nBytes on the unix file specified by 
 ‘filename’. This function should use the emulated disk library to open the specified 
 unix file, and upon success, format the file to be a mountable disk. This includes 
 initializing all data to 0x00, setting magic numbers, initializing and writing the 
 superblock and free blocks. Must return a specified success/error code. */ 
-int tfs_mkfs(char *filename, int nBytes); 
+int tfs_mkfs(char *filename, int nBytes){
+    int diskNum;
+    char block[BLOCKSIZE] = {0}; //init block of all 0s
+
+    diskNum = openDisk(filename, nBytes);
+    if(diskNum < 0){
+        return -1; //open disk error
+    }
+
+    //format superblock at block 0, make sure all blocks follow format from desc
+    formatBlock(block, SUPERBLOCK, 0); //don't have inode yet so 0 for now?
+    block[4] = 1; //points to first free block (block 1)
+    if(writeBlock(diskNum, 0, block) < 0){ //write superblock to disk
+        closeDisk(diskNum);
+        return -1;
+    }
+    
+    //then format free blocks, linked list in byte 2 field
+    int numBlocks = nBytes / BLOCKSIZE;
+    for(int i = 1; i < numBlocks; i++){
+        if(i == (numBlocks - 1)){ //last block, no pointer/link
+            formatBlock(block, FREE_BLOCK, 0);
+        } else {
+            formatBlock(block, FREE_BLOCK, i + 1);
+        }
+        //actually write 0's block to disk
+        if(writeBlock(diskNum, i, block) < 0){
+            closeDisk(diskNum);
+            return -1;
+        }
+        
+    }
+    //note: free block pointer at byte 4 in superblock
+
+    return 0;
+}
  
 /* tfs_mount(char *diskname) “mounts” a TinyFS file system located within ‘diskname’.
  tfs_unmount(void) “unmounts” the currently mounted file system. As part of the mount 
  operation, tfs_mount should verify the file system is the correct type. In TinyFS, 
  only one file system may be mounted at a time. Use tfs_unmount to cleanly unmount 
  the currently mounted file system. Must return a specified success/error code. */ 
-int tfs_mount(char *diskname); 
-int tfs_unmount(void); 
+int tfs_mount(char *diskname){
+    char block[BLOCKSIZE];
+
+    //only one fs can be mounted at a time
+    if(curMounted == -1){
+        return -1;
+    }
+    //fs already exists in disk so nBytes = 0
+    if((curMounted = openDisk(diskname, 0)) < 0){
+        curMounted = -1;
+        return -1;
+    }
+
+    //reading suberblock
+    if((readBlock(curMounted, 0, block)) < 0){
+        closeDisk(curMounted);
+        curMounted = -1;
+        return - 1;
+    }
+
+    //verify correct file system block type, and formatting w/magic num
+    if(block[0] != SUPERBLOCK || block[1] != MAGIC_NUMBER){
+        closeDisk(curMounted);
+        curMounted = -1;
+        return -1;
+    }
+
+    return 0;
+}
+
+
+int tfs_unmount(void){
+    if(curMounted == 1){
+        return -1;
+    }
+
+    if(closeDisk(curMounted) < 0){
+        return -1;
+    }
+
+    curMounted = -1;
+    return 0;
+}
  
 /* Creates or Opens a file for reading and writing on the currently mounted file 
 system. Creates a dynamic resource table entry for the file, and returns a file 
