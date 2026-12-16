@@ -254,7 +254,7 @@ fileDescriptor tfs_openFile(char *name){
         if(readBlock(curMounted, inodeBlockNum, inodeBuff) < 0){
             return -1;
         }
-        if(strcmp(inodeBuff[7], name) == 0){ //name at byte 7
+        if(strcmp(&inodeBuff[7], name) == 0){ //name at byte 7
             break;
         }
 
@@ -326,7 +326,108 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
     DynamicResourceTable *file;
     char inodeBlock[BLOCKSIZE];
     char block[BLOCKSIZE];
+    int firstDataBlock;
+    int lastDataBlock = 0;
+    int curDataBlock;
+    int bytesWrote = 0;
+    int bytesCopy;
 
+    if(curMounted == -1 || size < 0){
+        return -1;
+    }
+    //no buff
+    if(size > 0 && buffer == NULL){
+        return -1;
+    }
+    //find resource table entry for FD
+    file = findResNode(FD);
+    if(file == NULL){
+        return -1;
+    }
+
+    //read inode, for old data block info
+    if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
+        return -1;
+    }
+
+    firstDataBlock = (unsigned char)inodeBlock[4];
+    //free resource table before writing again
+    if(freeDataBlocks(firstDataBlock) < 0){
+        return -1;
+    }
+
+    //reset everything
+    firstDataBlock = 0;
+    inodeBlock[4] = 0;
+    inodeBlock[FILE_SIZE_HIGHRANGE] = 0;
+    inodeBlock[FILE_SIZE_LOWRANGE] = 0;
+    //write back reset changes
+    if(writeBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
+        return -1;
+    }
+    //data block hsd 256-4 (metadata) bytes to use, so 252 bytse
+    //making and allocating blocks until write whole thing into fs
+    while(bytesWrote < size){
+        //find free block for next section of file
+        curDataBlock = findFreeBlock();
+        if(curDataBlock < 0){
+            return -1; //disk is full
+        }
+        //just changing from free to data
+        formatBlock(block, DATA_BLOCK, 0);
+
+        //how many buffer bytes fit in the data block
+        bytesCopy = size - bytesWrote;
+        //256-4 (where data starts), how many bytes to copy
+        if(bytesCopy > (BLOCKSIZE - 4)){
+            bytesCopy = (BLOCKSIZE - 4); //copy full thing
+        }
+
+        //copy section of buff into bytes 4 through 255
+        memcpy(&block[4], &buffer[bytesWrote], bytesCopy);
+
+        //write filled data block to disk
+        if(writeBlock(curMounted, curDataBlock, block) < 0){
+            return -1;
+        }
+
+        //saved b/c inode needs to point to start of linked list
+        if(firstDataBlock == 0){
+            firstDataBlock = curDataBlock;
+        }
+
+        //link blocks together if not end of list
+        if(lastDataBlock != 0){
+            if(readBlock(curMounted, lastDataBlock, block) < 0){
+                return -1;
+            }
+
+            block[2] = curDataBlock;
+
+            if(writeBlock(curMounted, lastDataBlock, block) < 0){
+                return -1;
+            }
+        }
+
+        lastDataBlock = curDataBlock;
+        bytesWrote += bytesCopy; //last iteration have to add
+    }
+
+    if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
+        return -1;
+    }
+    //updating inode info and writing back
+    inodeBlock[4] = firstDataBlock;
+    inodeBlock[FILE_SIZE_HIGHRANGE] = size / 256;
+    inodeBlock[FILE_SIZE_LOWRANGE] = size % 256;
+    if(writeBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
+        return -1;
+    }
+
+    //fp reset after write, so can read later
+    file->fp = 0;
+
+    return 0;
 }
  
 /* deletes a file and marks its blocks as free on disk. */ 
