@@ -15,6 +15,14 @@
 #define DATA_BLOCK 3 //file extent
 #define FREE_BLOCK 4
 
+/* for inode formatting, chose:
+- 2 byte file size in bytes 5 and 6
+- and 10 bytes for the filanema 7-17, cuz 10 character + /0
+*/
+#define FILE_SIZE_HIGHRANGE 5
+#define FILE_SIZE_LOWRANGE 6
+#define FILENAME_START 7
+
 //holds metadata
 typedef struct DynamicResourceTable {
     fileDescriptor id;
@@ -214,8 +222,8 @@ system. Creates a dynamic resource table entry for the file, and returns a file
 descriptor (integer) that can be used to reference this entry while the filesystem 
 is mounted. */ 
 fileDescriptor tfs_openFile(char *name){
-    int block[BLOCKSIZE]; //block buff
-    int inodeBuff[BLOCKSIZE];
+    char block[BLOCKSIZE]; //block buff
+    char inodeBuff[BLOCKSIZE];
     int newInode;
     DynamicResourceTable *newEntry;
 
@@ -289,15 +297,111 @@ fileDescriptor tfs_openFile(char *name){
 }
  
 /* Closes the file, de-allocates all system resources, and removes table entry */ 
-int tfs_closeFile(fileDescriptor FD); 
+int tfs_closeFile(fileDescriptor FD){
+    DynamicResourceTable*cur = resTable;
+    DynamicResourceTable *prev = NULL;
+    //traverse resource table and get rid of file fd entry
+    while(cur != NULL){
+        if(cur->id == FD){
+            if(prev == NULL){
+                resTable = cur->next;
+            } else {
+            prev->next = cur->next;
+            }
+
+            free(cur);
+            return 0;
+        }
+        prev = cur;
+        cur = cur->next;
+    }
+
+    return -1;
+}
  
 /* Writes buffer ‘buffer’ of size ‘size’, which represents an entire file’s content, 
 to the file system. Previous content (if any) will be completely lost. Sets the file 
 pointer to 0 (the start of file) when done. Returns success/error codes. */ 
-int tfs_writeFile(fileDescriptor FD,char *buffer, int size); 
+int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
+    DynamicResourceTable *file;
+    char inodeBlock[BLOCKSIZE];
+    char block[BLOCKSIZE];
+
+}
  
 /* deletes a file and marks its blocks as free on disk. */ 
-int tfs_deleteFile(fileDescriptor FD); 
+int tfs_deleteFile(fileDescriptor FD){
+    DynamicResourceTable *file;
+    char superBlock[BLOCKSIZE];
+    char inodeBlock[BLOCKSIZE];
+    char prevInode[BLOCKSIZE];
+    int curInode;
+    int prevInodeNum = 0;
+    int nextInode;
+    int firstDataBlock;
+
+    if(curMounted == -1){
+        return -1;
+    }
+    //clean up resource table
+    file = findTableEntry(FD);
+    if(file == NULL){
+        return -1;
+    }
+    //grab current inode info
+    if(readBlock(curMounted, 0, superBlock) < 0){
+        return -1;
+    }
+    curInode = (unsigned char)superBlock[2]; //block where inode linked list starts
+
+    //find inode in linked list
+    while(curInode != 0){
+        if(readBlock(curMounted, curInode, inodeBlock) < 0){
+            return -1;
+        }
+        if(curInode == file->inodeBlock){
+            break;
+        }
+
+        prevInodeNum = curInode;
+        curInode = (unsigned char)inodeBlock[2];
+    }
+
+    if(curInode == 0){
+        return -1;
+    }
+    //grab next in linked list, so can delete and set prev next to next
+    nextInode = (unsigned char)inodeBlock[2];
+    firstDataBlock = (unsigned char)inodeBlock[4];
+
+    //remove inode from inode linked list
+    if(prevInodeNum == 0){
+        superBlock[2] = nextInode;
+        if(writeBlock(curMounted, 0, superBlock) < 0){
+            return -1;
+        }
+    } else {
+        if(readBlock(curMounted, prevInodeNum, prevInode) < 0){
+            return -1;
+        }
+        //set to skip over current deleting entry
+        prevInode[2] = nextInode;
+        if(writeBlock(curMounted, prevInodeNum, prevInode) < 0){
+            return -1;
+        }
+    }
+
+    //free every data block, then inode itself
+    if(freeBlocks(firstDataBlock) < 0){
+        return -1;
+    }
+    //would we need this already did freeBlocks?
+    // if(freeBlock(curInode) < 0){
+    //     return -1;
+    // }
+
+    return tfs_closeFile(FD);
+}
  
 /* reads one byte from the file and copies it to buffer, using the current file 
 pointer location and incrementing it by one upon success. If the file pointer is 
@@ -306,22 +410,26 @@ already past the end of the file then tfs_readByte() should return an error and 
 int tfs_readByte(fileDescriptor FD, char *buffer); 
  
 /* change the file pointer location to offset (absolute). Returns success/error codes.*/ 
-int tfs_seek(fileDescriptor FD, int offset); 
+int tfs_seek(fileDescriptor FD, int offset){
+    DynamicResourceTable *file;
+    char inodeBlock[BLOCKSIZE];
+    int fileSize;
+    //no cur mount, or no offset
+    if(curMounted == -1 || offset < 0){
+        return -1;
+    }
+    //get fd, inode info from resource table
+    file = findTableEntry(FD);
+    if(file == NULL){
+        return -1;
+    }
+
+    if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
+        return -1;
+    }
+
+    int highByte = inodeBlock[5]; //msb and lsb holding this, from formatting deicions
+    int lowByte = inodeBlock[6];
+    fileSize = (highByte * 256) + lowByte;
+}
  
-
-//Additional funcs to implement:
-/* this function allows the user to see a map of all blocks with the non-free 
-blocks clearly designated. You can return this as a linked list or a bit map 
-which you can use to display the map with */ 
-tfs_displayFragments(); 
-
-/* moves blocks such that all free blocks are contiguous at the end of the 
-disk. This should be verifiable with the tfs_displayFraments() function */ 
-tfs_defrag(); 
-
-/* Renames a file.  New name should be passed in. File has to be open. */ 
-tfs_rename(fileDescriptor FD, char* newName); 
-
-/* lists all the files and directories on the disk, print the list to stdout
- -- Note: if you don’t have hierarchical directories, this just reads the root directory aka “all files” */ 
-tfs_readdir(); 
