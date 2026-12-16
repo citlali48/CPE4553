@@ -67,7 +67,6 @@ int findFreeBlock(void){
         return ERR_DISK_READ;
     }
     freeBlockNum = superBlock[4];
-    printf("DEBUGGING: free linked list head is block %d\n", (unsigned char)freeBlockNum);
     //no free blocks
     if(freeBlockNum == 0){
         return ERR_NO_FREE_BLOCKS;

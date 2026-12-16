@@ -1,7 +1,14 @@
 ## Programming Assignment 5
 `By: Citlali Curiel and Victoria Lin`
 
-Run using
+Demo Video: https://www.youtube.com/watch?v=swA-QH7TlVM 
+
+To start a clean run, with a fresh tinyFSDisk
 ```bash
-./something
+rm tinyFSDisk
+make clean
+make
+./tinyFSDemo
 ```
+
+To see functionality of iNode metadata staying after mount/dismount, simply don't remove the tinyFSDisk before running, and run twice
