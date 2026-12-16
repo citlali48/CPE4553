@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include "libDisk.h"
 #include "tinyFS.h"
+#include "TinyFS_errno.h"
 
 /* This functions opens a regular UNIX file and designates the 
 first nBytes of it as space for the emulated disk. 
@@ -32,20 +33,20 @@ int openDisk(char *filename, int nBytes){
         //open disk, must not overwrite file contents here
         diskFd = open(filename, O_RDWR); //open for read and write to not overwrite
         if(diskFd == -1){
-            return -1;//no file found tho
+            return ERR_DISK_OPEN;//no file found tho
         }
         //also how do we allocate space? if needed
         return diskFd;
     }
 
     if(nBytes < BLOCKSIZE){
-        return -1;//replace w/failure flag from errno
+        return ERR_DISK_SIZE_INVALID;//replace w/failure flag from errno
     }
     
     //else if nBytes => Blocksize, meaning may overwrite exiting file contents
     diskFd = open(filename, O_CREAT | O_RDWR | O_TRUNC, 0644); //open, create, and overwrite if exists, w/all permissions
     if(diskFd == -1){
-            return -1;//no file found tho
+        return ERR_DISK_OPEN;//no file found tho
     }
 
     //if not multiple of blocksize, calculate diskSize w/floor division
@@ -54,7 +55,7 @@ int openDisk(char *filename, int nBytes){
     //after opening need to use disksize to resize disk if truncated
     if(ftruncate(diskFd, diskSize) == -1){ //resizes file to diskSize length!!
         close(diskFd);
-        return -1;
+        return ERR_DISK_OPEN;
     }
     
     return diskFd;
@@ -79,16 +80,16 @@ int readBlock(int disk, int bNum, void *block){
     ssize_t bytesRead;
 
     if(disk < 0 || block == NULL){ //disk open errors, or no local buffer
-        return -1;
+        return ERR_DISK_READ;
     }
 
     //use lseek to move to offset we want before reading
     if(lseek(disk, offset, SEEK_SET) == -1){
-        return -1;
+        return ERR_DISK_READ;
     }
 
     if((bytesRead = read(disk, block, BLOCKSIZE)) != BLOCKSIZE){ //didn't read full block
-        return -1;
+        return ERR_DISK_READ;
     }
 
     return 0;
@@ -106,16 +107,16 @@ int writeBlock(int disk, int bNum, void *block){
     ssize_t bytesWrote;
 
     if(disk < 0 || block == NULL){ //disk open errors, or no local buffer
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     //use lseek to move to offset we want before reading
     if(lseek(disk, offset, SEEK_SET) == -1){
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     if((bytesWrote = write(disk, block, BLOCKSIZE)) != BLOCKSIZE){ //didn't read full block
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     return 0;

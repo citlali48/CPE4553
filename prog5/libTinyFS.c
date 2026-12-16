@@ -65,21 +65,21 @@ int findFreeBlock(void){
     int freeBlockNum;
     //reading super block
     if(readBlock(curMounted, 0, superBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     freeBlockNum = superBlock[4];
     //no free blocks
     if(freeBlockNum == 0){
-        return -1;
+        return ERR_NO_MEMORY;
     }
     //read free block
     if(readBlock(curMounted, freeBlockNum, freeBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     //byte 4 in super points to free list blocks, byte 2 is next free block
     superBlock[4] = freeBlock[2];
     if(writeBlock(curMounted, 0, superBlock) < 0){ //write superblock back
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     return freeBlockNum;
@@ -91,17 +91,17 @@ int freeBlock(int blockNum){
     char block[BLOCKSIZE];
     //reading superblock
     if(readBlock(curMounted, 0, superBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     //make new free block point to beginning of free list and set superblock free list to this block
     formatBlock(block, FREE_BLOCK, superBlock[4]);
     if(writeBlock(curMounted, blockNum, block) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     superBlock[4] = blockNum;
     if(writeBlock(curMounted, 0, superBlock) > 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
     
     return 0;
@@ -115,12 +115,12 @@ int freeBlocks(int blockNum){
 
     while(curBlock != 0){
         if(readBlock(curMounted, curBlock, block) < 0){
-            return -1;
+            return ERR_DISK_READ;
         }
         nextBlock = block[2]; //linked list/ptr field, temp before free
         //actually free the block
         if(freeBlock(curBlock) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
         curBlock = nextBlock;
     }
@@ -139,7 +139,7 @@ int tfs_mkfs(char *filename, int nBytes){
 
     diskNum = openDisk(filename, nBytes);
     if(diskNum < 0){
-        return -1; //open disk error
+        return ERR_DISK_OPEN; //open disk error
     }
 
     //format superblock at block 0, make sure all blocks follow format from desc
@@ -147,7 +147,7 @@ int tfs_mkfs(char *filename, int nBytes){
     block[4] = 1; //points to first free block (block 1)
     if(writeBlock(diskNum, 0, block) < 0){ //write superblock to disk
         closeDisk(diskNum);
-        return -1;
+        return ERR_DISK_WRITE;
     }
     
     //then format free blocks, linked list in byte 2 field
@@ -161,7 +161,7 @@ int tfs_mkfs(char *filename, int nBytes){
         //actually write 0's block to disk
         if(writeBlock(diskNum, i, block) < 0){
             closeDisk(diskNum);
-            return -1;
+            return ERR_DISK_WRITE;
         }
         
     }
@@ -180,25 +180,25 @@ int tfs_mount(char *diskname){
 
     //only one fs can be mounted at a time
     if(curMounted != -1){
-        return -1;
+        return ERR_TOO_MANY_FS_MOUNTED;
     }
     //fs already exists in disk so nBytes = 0
     if((curMounted = openDisk(diskname, 0)) < 0){
         curMounted = -1;
-        return -1;
+        return ERR_TOO_MANY_FS_MOUNTED;
     }
     //reading suberblock
     if((readBlock(curMounted, 0, block)) < 0){
         closeDisk(curMounted);
         curMounted = -1;
-        return - 1;
+        return ERR_DISK_READ;
     }
 
     //verify correct file system block type, and formatting w/magic num
     if(block[0] != SUPERBLOCK || block[1] != MAGIC_NUMBER){
         closeDisk(curMounted);
         curMounted = -1;
-        return -1;
+        return ERR_BAD_FORMAT;
     }
 
     return 0;
@@ -208,14 +208,18 @@ int tfs_mount(char *diskname){
 int tfs_unmount(void){
     //nothing to unmount?
     if(curMounted == -1){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
 
     if(closeDisk(curMounted) < 0){
-        return -1;
+        return ERR_DISK_CLOSE;
     }
-    //reset resourcetable
-    //freeBlocks();
+    //free resourcetable
+    while(resTable != NULL){
+        DynamicResourceTable *temp = resTable;
+        resTable = resTable->next;
+        free(temp);
+    }
     curMounted = -1;
     return 0;
 }
@@ -232,30 +236,33 @@ fileDescriptor tfs_openFile(char *name){
 
     //check if have mounted disk
     if(curMounted == -1){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
 
+    if(name == NULL){
+        return ERR_BAD_FILENAME;
+    }
     //check if file name <= 10 alphanumeric char
     int nameLen = strlen(name);
     if(nameLen < 1 || nameLen > 10){ //check if no name too
-        return -1;
+        return ERR_BAD_FILENAME;
     }
     //check each char is alphamumerical
     for(int i = 0; i < nameLen; i++){
         if(!isalnum(name[i])){
-            return -1;
+            return ERR_BAD_FILENAME;
         }
     }
 
     //next get inode metadata
     if(readBlock(curMounted, 0, block) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     int inodeBlockNum = block[2]; //byte 2 of superblock holds inode
     //iterate through inode linke list
     while(inodeBlockNum != 0){
         if(readBlock(curMounted, inodeBlockNum, inodeBuff) < 0){
-            return -1;
+            return ERR_DISK_READ;
         }
         if(strcmp(&inodeBuff[7], name) == 0){ //name at byte 7
             break;
@@ -267,7 +274,7 @@ fileDescriptor tfs_openFile(char *name){
     if(inodeBlockNum == 0){
         newInode = findFreeBlock();
         if(newInode < 0){ //no free blocks left
-            return -1; 
+            return ERR_NO_MEMORY; 
         }
         //new inode block points to first inode in linked list
         formatBlock(inodeBuff, INODE_BLOCK, block[2]);
@@ -278,12 +285,12 @@ fileDescriptor tfs_openFile(char *name){
         //copy name to inode bock
         strcpy(&inodeBuff[7], name);
         if(writeBlock(curMounted, newInode, inodeBuff) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
         //update superblock as well
         block[2] = newInode;
         if(writeBlock(curMounted, 0, block) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
         inodeBlockNum = newInode;
     }
@@ -319,7 +326,7 @@ int tfs_closeFile(fileDescriptor FD){
         cur = cur->next;
     }
 
-    return -1;
+    return ERR_FILE_NOT_OPEN;
 }
  
 /* Writes buffer ‘buffer’ of size ‘size’, which represents an entire file’s content, 
@@ -336,27 +343,27 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
     int bytesCopy;
 
     if(curMounted == -1 || size < 0){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
     //no buff
     if(size > 0 && buffer == NULL){
-        return -1;
+        return ERR_BAD_BUFFER;
     }
     //find resource table entry for FD
     file = findTableEntry(FD);
     if(file == NULL){
-        return -1;
+        return ERR_FILE_NOT_OPEN;
     }
 
     //read inode, for old data block info
     if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
 
     firstDataBlock = (unsigned char)inodeBlock[4];
     //free resource table before writing again
     if(freeBlocks(firstDataBlock) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     //reset everything
@@ -366,7 +373,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
     inodeBlock[FILE_SIZE_LOWRANGE] = 0;
     //write back reset changes
     if(writeBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
     //data block hsd 256-4 (metadata) bytes to use, so 252 bytse
     //making and allocating blocks until write whole thing into fs
@@ -374,7 +381,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
         //find free block for next section of file
         curDataBlock = findFreeBlock();
         if(curDataBlock < 0){
-            return -1; //disk is full
+            return ERR_NO_MEMORY; //disk is full
         }
         //just changing from free to data
         formatBlock(block, DATA_BLOCK, 0);
@@ -391,7 +398,7 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
 
         //write filled data block to disk
         if(writeBlock(curMounted, curDataBlock, block) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
 
         //saved b/c inode needs to point to start of linked list
@@ -402,13 +409,13 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
         //link blocks together if not end of list
         if(lastDataBlock != 0){
             if(readBlock(curMounted, lastDataBlock, block) < 0){
-                return -1;
+                return ERR_DISK_READ;
             }
 
             block[2] = curDataBlock;
 
             if(writeBlock(curMounted, lastDataBlock, block) < 0){
-                return -1;
+                return ERR_DISK_WRITE;
             }
         }
 
@@ -417,14 +424,14 @@ int tfs_writeFile(fileDescriptor FD, char *buffer, int size){
     }
 
     if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     //updating inode info and writing back
     inodeBlock[4] = firstDataBlock;
     inodeBlock[FILE_SIZE_HIGHRANGE] = size / 256;
     inodeBlock[FILE_SIZE_LOWRANGE] = size % 256;
     if(writeBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     //fp reset after write, so can read later
@@ -445,23 +452,23 @@ int tfs_deleteFile(fileDescriptor FD){
     int firstDataBlock;
 
     if(curMounted == -1){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
     //clean up resource table
     file = findTableEntry(FD);
     if(file == NULL){
-        return -1;
+        return ERR_FILE_NOT_OPEN;
     }
     //grab current inode info
     if(readBlock(curMounted, 0, superBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
     curInode = (unsigned char)superBlock[2]; //block where inode linked list starts
 
     //find inode in linked list
     while(curInode != 0){
         if(readBlock(curMounted, curInode, inodeBlock) < 0){
-            return -1;
+            return ERR_DISK_READ;
         }
         if(curInode == file->inodeBlock){
             break;
@@ -470,9 +477,9 @@ int tfs_deleteFile(fileDescriptor FD){
         prevInodeNum = curInode;
         curInode = (unsigned char)inodeBlock[2];
     }
-
+    //no inod
     if(curInode == 0){
-        return -1;
+        return ERR_INODE_NOT_FOUND;
     }
     //grab next in linked list, so can delete and set prev next to next
     nextInode = (unsigned char)inodeBlock[2];
@@ -482,25 +489,25 @@ int tfs_deleteFile(fileDescriptor FD){
     if(prevInodeNum == 0){
         superBlock[2] = nextInode;
         if(writeBlock(curMounted, 0, superBlock) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
     } else {
         if(readBlock(curMounted, prevInodeNum, prevInode) < 0){
-            return -1;
+            return ERR_DISK_READ;
         }
         //set to skip over current deleting entry
         prevInode[2] = nextInode;
         if(writeBlock(curMounted, prevInodeNum, prevInode) < 0){
-            return -1;
+            return ERR_DISK_WRITE;
         }
     }
 
     //free every data block, then inode block
     if(freeBlocks(firstDataBlock) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
     if(freeBlock(curInode) < 0){
-        return -1;
+        return ERR_DISK_WRITE;
     }
 
     return tfs_closeFile(FD);
@@ -521,18 +528,18 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
     int i;
 
     if(curMounted == -1 || buffer == NULL){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
 
     //get fd, inode info
-    file = findResNode(FD);
+    file = findTableEntry(FD);
     if(file == NULL){
-        return -1;
+        return ERR_FILE_NOT_OPEN;
     }
 
     //inode has first data block and total file size
     if(readBlock(curMounted, file->inodeBlock, inode) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
 
     //size fields from inode format
@@ -541,7 +548,7 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
 
     //can't read past end
     if(file->fp >= fileSize){
-        return -1;
+        return ERR_NO_MEMORY;
     }
 
     //find byte offset to read at
@@ -554,22 +561,22 @@ int tfs_readByte(fileDescriptor FD, char *buffer){
     //traverse through data block linkde list, to find wanted block
     for(i = 0; i < blockOffset; i++){
         if(currentDataBlock == 0){
-            return -1;
+            return ERR_NO_MEMORY;
         }
         if(readBlock(curMounted, currentDataBlock, dataBlock) < 0){
-            return -1;
+            return ERR_DISK_READ;
         }
         //next
         currentDataBlock = (unsigned char)dataBlock[2];
     }
 
     if(currentDataBlock == 0){
-        return -1;
+        return ERR_NO_MEMORY;
     }
 
     //read target block then get wanted data byte
     if(readBlock(curMounted, currentDataBlock, dataBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
 
     //file start at 4 + offset = byte to read
@@ -587,16 +594,16 @@ int tfs_seek(fileDescriptor FD, int offset){
     int fileSize;
     //no cur mount, or no offset
     if(curMounted == -1 || offset < 0){
-        return -1;
+        return ERR_NO_FS_MOUNTED;
     }
     //get fd, inode info from resource table
     file = findTableEntry(FD);
     if(file == NULL){
-        return -1;
+        return ERR_FILE_NOT_OPEN;
     }
 
     if(readBlock(curMounted, file->inodeBlock, inodeBlock) < 0){
-        return -1;
+        return ERR_DISK_READ;
     }
 
     //get file size from metadata, get offsets, need unsigned so no error
@@ -605,7 +612,7 @@ int tfs_seek(fileDescriptor FD, int offset){
     fileSize = (highByte * 256) + lowByte; //b/c offset
 
     if(offset > fileSize){
-        return -1;
+        return ERR_BAD_SEEK;
     }
 
     file->fp = offset;

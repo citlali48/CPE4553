@@ -11,7 +11,7 @@ possible values */
 #define DEFAULT_DISK_SIZE 10240  
 
 /* use this name for a default emulated disk file name */
-#define DEFAULT_DISK_NAME “tinyFSDisk” 
+#define DEFAULT_DISK_NAME "tinyFSDisk"
 
 /* use as a special type to keep track of files */ 	 
 typedef int fileDescriptor; 

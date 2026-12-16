@@ -12,17 +12,23 @@ catch and report.
 */
 
 //disk errors
+#define ERR_DISK_SIZE_INVALID -1
 #define ERR_DISK_OPEN -2
 #define ERR_DISK_CLOSE -3
-#define ERR_DISK_READ
-#define ERR_DISK_WRITE
+#define ERR_DISK_READ -4
+#define ERR_DISK_WRITE -5
 
 //tinyfs errors
-#define ERR_NO_FS_MOUNTED
-#define ERR_TOO_MANY_FS_MOUNTED
-#define ERR_BAD_FILENAME
-#define ERR_FILE_NOT_OPEN
-#define ERR_MKFS
-#define ERR_DELETE_FILE
+#define ERR_NO_FS_MOUNTED -6
+#define ERR_TOO_MANY_FS_MOUNTED -7
+#define ERR_BAD_FILENAME -8
+#define ERR_FILE_NOT_OPEN -9
+#define ERR_NO_MEMORY -10
+#define ERR_BAD_BUFFER -11
+#define ERR_INODE_NOT_FOUND -12
+#define ERR_BAD_SEEK -13
+#define ERR_MAKING_FS -14
+#define ERR_DELETE_FILE -15
+#define ERR_BAD_FORMAT -16
 
 #endif
