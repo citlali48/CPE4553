@@ -104,9 +104,10 @@ int tfs_mount(char *diskname){
     return 0;
 }
 
-
+//self explanatory
 int tfs_unmount(void){
-    if(curMounted == 1){
+    //nothing to unmount?
+    if(curMounted == -1){
         return -1;
     }
 
