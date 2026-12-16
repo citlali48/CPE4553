@@ -4,6 +4,7 @@
 //In your tinyFS.h file, you must also include the following definitions:  
 /* The default size of the disk and file system block */ 
 #define BLOCKSIZE 256 
+
 /* Your program should use a 10240 Byte disk size giving you 40 blocks 
 total. This is a default size. You must be able to support different 
 possible values */ 
